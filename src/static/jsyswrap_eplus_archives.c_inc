@@ -1,0 +1,155 @@
+/* Native resource access for the e+ optional GBA/editor/photo archives.
+ * Payloads remain untouched: they are copied to GBA buffers by the game.
+ * This supplies real resources, not a GBA link or a physical SD adapter. */
+#include "eplus_optional_resources.h"
+extern "C" {
+#include "pc_disc.h"
+}
+
+static u8* jw_optional_data[EPLUS_OPTIONAL_ARCHIVE_COUNT];
+static unsigned int jw_optional_size[EPLUS_OPTIONAL_ARCHIVE_COUNT];
+static int jw_requested_agb_game;
+static int jw_loaded_agb_game = -1;
+
+static u32 jw_optional_u32(const u8* data) {
+    return ((u32)data[0] << 24) | ((u32)data[1] << 16) | ((u32)data[2] << 8) | data[3];
+}
+
+static unsigned int jw_optional_u16(const u8* data) {
+    return ((unsigned int)data[0] << 8) | data[1];
+}
+
+static bool jw_optional_range(u32 total, u32 offset, u32 size) {
+    return offset <= total && size <= total - offset;
+}
+
+static u32 jw_optional_offset(u32 total, u32 base, u32 relative) {
+    if (!jw_optional_range(total, base, relative)) JW_ResourceError("optional archive offset overflow");
+    return base + relative;
+}
+
+static u8* jw_optional_member(unsigned int member_index) {
+    if (member_index >= EPLUS_OPTIONAL_MEMBER_COUNT) {
+        JW_ResourceError("invalid optional resource ID");
+        return nullptr;
+    }
+    const EplusOptionalMember& member = eplus_optional_members[member_index];
+    const unsigned int archive = member.archive;
+    if (!jw_optional_data[archive]) {
+        unsigned int size = 0;
+        u8* data = pc_disc_extract_named(eplus_optional_archives[archive].name, &size);
+        if (!data || size != eplus_optional_archives[archive].size || size < 0x40 ||
+            memcmp(data, "RARC", 4) || jw_optional_u32(data + 4) != size) {
+            free(data);
+            JW_ResourceError(eplus_optional_archives[archive].name);
+            return nullptr;
+        }
+        jw_optional_data[archive] = data;
+        jw_optional_size[archive] = size;
+    }
+    u8* data = jw_optional_data[archive];
+    const u32 size = jw_optional_size[archive];
+    const u32 base = jw_optional_u32(data + 8);
+    if (base < 0x20 || !jw_optional_range(size, base, 0x20)) {
+        JW_ResourceError("optional RARC info header");
+        return nullptr;
+    }
+    const u32 count = jw_optional_u32(data + base + 8);
+    const u32 entries = jw_optional_offset(size, base, jw_optional_u32(data + base + 12));
+    const u32 string_size = jw_optional_u32(data + base + 16);
+    const u32 strings = jw_optional_offset(size, base, jw_optional_u32(data + base + 20));
+    const u32 start = jw_optional_offset(size, base, jw_optional_u32(data + 12));
+    if (count > size / 20 || !jw_optional_range(size, entries, count * 20) ||
+        !jw_optional_range(size, strings, string_size)) {
+        JW_ResourceError("optional RARC table bounds");
+        return nullptr;
+    }
+    u8* result = nullptr;
+    for (u32 index = 0; index < count; index++) {
+        const u8* entry = data + entries + index * 20;
+        if (jw_optional_u16(entry + 4) & 0x0200) continue;
+        const u32 name_offset = jw_optional_u16(entry + 6);
+        if (name_offset >= string_size ||
+            !memchr(data + strings + name_offset, 0, string_size - name_offset)) {
+            JW_ResourceError("optional RARC member name");
+            return nullptr;
+        }
+        const u32 offset = jw_optional_offset(size, start, jw_optional_u32(entry + 8));
+        const u32 length = jw_optional_u32(entry + 12);
+        if (!jw_optional_range(size, offset, length)) {
+            JW_ResourceError("optional RARC member bounds");
+            return nullptr;
+        }
+        if (strcmp((const char*)data + strings + name_offset, member.name) == 0) {
+            if (result || length != member.size) {
+                JW_ResourceError(member.name);
+                return nullptr;
+            }
+            result = data + offset;
+        }
+    }
+    if (!result) JW_ResourceError(member.name);
+    return result;
+}
+
+static void jw_optional_game() {
+    /* Original DOL tables select one of exactly three minigame archives. */
+    if (jw_requested_agb_game < 0 || jw_requested_agb_game >= 3)
+        JW_ResourceError("invalid requested GBA minigame");
+    const unsigned int client = 6 + 2 * jw_requested_agb_game;
+    jw_optional_member(client);
+    jw_optional_member(client + 1);
+    jw_loaded_agb_game = jw_requested_agb_game;
+}
+
+extern void JW_Set_request_type_AgbProg(int type) {
+    if (type < 0 || type >= 3) JW_ResourceError("invalid GBA minigame request");
+    jw_requested_agb_game = type;
+}
+extern int JW_Get_request_type_AgbProg(void) { return jw_requested_agb_game; }
+extern int JW_Get_loaded_type_AgbProg(void) { jw_optional_game(); return jw_loaded_agb_game; }
+
+extern u32 JW_Get_AgbTargetNpcBody_InAgbArchiveFile0_data_p(void) { return (u32)jw_optional_member(0); }
+extern u32 JW_Get_AgbTargetNpcHead_InAgbArchiveFile0_data_p(void) { return (u32)jw_optional_member(1); }
+extern u32 JW_Get_AgbTargetNpcPal_InAgbArchiveFile0_data_p(void) { return (u32)jw_optional_member(2); }
+extern u32 JW_Get_AgbTargetPlayerBody_InAgbArchiveFile0_data_p(void) { return (u32)jw_optional_member(3); }
+extern u32 JW_Get_AgbTargetPlayerHead_InAgbArchiveFile0_data_p(void) { return (u32)jw_optional_member(4); }
+extern u32 JW_Get_AgbTargetPlayerPal_InAgbArchiveFile0_data_p(void) { return (u32)jw_optional_member(5); }
+
+extern u8* JW_Get_AgbTargetClient_InAgbArchiveFile1234_data_p(void) {
+    jw_optional_game(); return jw_optional_member(6 + 2 * jw_loaded_agb_game);
+}
+extern u8* JW_Get_AgbTargetChild_InAgbArchiveFile1234_data_p(void) {
+    jw_optional_game(); return jw_optional_member(7 + 2 * jw_loaded_agb_game);
+}
+extern size_t JW_Get_AgbTargetClient_InAgbArchiveFile1234_size(void) {
+    jw_optional_game(); return eplus_optional_members[6 + 2 * jw_loaded_agb_game].size;
+}
+extern size_t JW_Get_AgbTargetChild_InAgbArchiveFile1234_size(void) {
+    jw_optional_game(); return eplus_optional_members[7 + 2 * jw_loaded_agb_game].size;
+}
+extern u8* JW_Get_AgbTarget_EditorLoader_data_p(void) { return jw_optional_member(12); }
+extern size_t JW_Get_AgbTarget_EditorLoader_size(void) {
+    jw_optional_member(12); return eplus_optional_members[12].size;
+}
+extern u8* JW_Get_AgbTarget_EditorProg_data_p(void) { return jw_optional_member(13); }
+extern size_t JW_Get_AgbTarget_EditorProg_size(void) {
+    jw_optional_member(13); return eplus_optional_members[13].size;
+}
+extern void* JW_Get_picture_copy_data_p(void) { return jw_optional_member(14); }
+
+extern u8* JW_Get_SDCardBuffer_p(void) {
+    /* The native SD adapter reports disconnected. Film UI checks this pointer
+     * before requesting TIFF reads; a fabricated buffer would hide that state. */
+    OSReport("[e+] Physical SD photo buffer is unavailable in this native build.\n");
+    return nullptr;
+}
+
+static void jw_release_optional_archives(void) {
+    for (unsigned int archive = 0; archive < EPLUS_OPTIONAL_ARCHIVE_COUNT; archive++) {
+        free(jw_optional_data[archive]);
+        jw_optional_data[archive] = nullptr;
+        jw_optional_size[archive] = 0;
+    }
+    jw_loaded_agb_game = -1;
+}

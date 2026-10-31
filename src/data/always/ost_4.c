@@ -1,0 +1,101 @@
+#include "types.h"
+
+/* EPLUS_RUNTIME_ARRAY_BEGIN */
+#ifdef TARGET_PC
+extern u16 ost_4_pal[0x20 / sizeof(u16)];
+#else
+u16 ost_4_pal[] ATTRIBUTE_ALIGN(32) = {
+#include "assets/forestd/ost_4/ost_4_pal.inc"
+};
+#endif
+/* EPLUS_RUNTIME_ARRAY_END */
+
+/* EPLUS_RUNTIME_ARRAY_BEGIN */
+#ifdef TARGET_PC
+extern u8 ost_4_eye1_TA_tex_txt[0x100];
+#else
+u8 ost_4_eye1_TA_tex_txt[] ATTRIBUTE_ALIGN(32) = {
+#include "assets/forestd/ost_4/ost_4_eye1_TA_tex_txt.inc"
+};
+#endif
+/* EPLUS_RUNTIME_ARRAY_END */
+
+/* EPLUS_RUNTIME_ARRAY_BEGIN */
+#ifdef TARGET_PC
+extern u8 ost_4_eye2_TA_tex_txt[0x100];
+#else
+u8 ost_4_eye2_TA_tex_txt[] ATTRIBUTE_ALIGN(32) = {
+#include "assets/forestd/ost_4/ost_4_eye2_TA_tex_txt.inc"
+};
+#endif
+/* EPLUS_RUNTIME_ARRAY_END */
+
+/* EPLUS_RUNTIME_ARRAY_BEGIN */
+#ifdef TARGET_PC
+extern u8 ost_4_eye3_TA_tex_txt[0x100];
+#else
+u8 ost_4_eye3_TA_tex_txt[] ATTRIBUTE_ALIGN(32) = {
+#include "assets/forestd/ost_4/ost_4_eye3_TA_tex_txt.inc"
+};
+#endif
+/* EPLUS_RUNTIME_ARRAY_END */
+
+/* EPLUS_RUNTIME_ARRAY_BEGIN */
+#ifdef TARGET_PC
+extern u8 ost_4_eye4_TA_tex_txt[0x100];
+#else
+u8 ost_4_eye4_TA_tex_txt[] ATTRIBUTE_ALIGN(32) = {
+#include "assets/forestd/ost_4/ost_4_eye4_TA_tex_txt.inc"
+};
+#endif
+/* EPLUS_RUNTIME_ARRAY_END */
+
+/* EPLUS_RUNTIME_ARRAY_BEGIN */
+#ifdef TARGET_PC
+extern u8 ost_4_eye5_TA_tex_txt[0x100];
+#else
+u8 ost_4_eye5_TA_tex_txt[] ATTRIBUTE_ALIGN(32) = {
+#include "assets/forestd/ost_4/ost_4_eye5_TA_tex_txt.inc"
+};
+#endif
+/* EPLUS_RUNTIME_ARRAY_END */
+
+/* EPLUS_RUNTIME_ARRAY_BEGIN */
+#ifdef TARGET_PC
+extern u8 ost_4_eye6_TA_tex_txt[0x100];
+#else
+u8 ost_4_eye6_TA_tex_txt[] ATTRIBUTE_ALIGN(32) = {
+#include "assets/forestd/ost_4/ost_4_eye6_TA_tex_txt.inc"
+};
+#endif
+/* EPLUS_RUNTIME_ARRAY_END */
+
+/* EPLUS_RUNTIME_ARRAY_BEGIN */
+#ifdef TARGET_PC
+extern u8 ost_4_eye7_TA_tex_txt[0x100];
+#else
+u8 ost_4_eye7_TA_tex_txt[] ATTRIBUTE_ALIGN(32) = {
+#include "assets/forestd/ost_4/ost_4_eye7_TA_tex_txt.inc"
+};
+#endif
+/* EPLUS_RUNTIME_ARRAY_END */
+
+/* EPLUS_RUNTIME_ARRAY_BEGIN */
+#ifdef TARGET_PC
+extern u8 ost_4_eye8_TA_tex_txt[0x100];
+#else
+u8 ost_4_eye8_TA_tex_txt[] ATTRIBUTE_ALIGN(32) = {
+#include "assets/forestd/ost_4/ost_4_eye8_TA_tex_txt.inc"
+};
+#endif
+/* EPLUS_RUNTIME_ARRAY_END */
+
+/* EPLUS_RUNTIME_ARRAY_BEGIN */
+#ifdef TARGET_PC
+extern u8 ost_4_tmem_txt[0x540];
+#else
+u8 ost_4_tmem_txt[] ATTRIBUTE_ALIGN(32) = {
+#include "assets/forestd/ost_4/ost_4_tmem_txt.inc"
+};
+#endif
+/* EPLUS_RUNTIME_ARRAY_END */

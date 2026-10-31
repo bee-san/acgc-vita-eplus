@@ -1,0 +1,48 @@
+#include "types.h"
+#include "libforest/gbi_extensions.h"
+#include "PR/mbi.h"
+
+/* EPLUS_RUNTIME_ARRAY_BEGIN */
+#ifdef TARGET_PC
+extern u16 act_f28_akikan_pal[0x20 / sizeof(u16)];
+#else
+u16 act_f28_akikan_pal[] ATTRIBUTE_ALIGN(32) = {
+#include "assets/forestd/act_f28_akikan/act_f28_akikan_pal.inc"
+};
+#endif
+/* EPLUS_RUNTIME_ARRAY_END */
+
+/* EPLUS_RUNTIME_ARRAY_BEGIN */
+#ifdef TARGET_PC
+extern u8 act_f28_akikan_tex[0x100];
+#else
+u8 act_f28_akikan_tex[] ATTRIBUTE_ALIGN(32) = {
+#include "assets/forestd/act_f28_akikan/act_f28_akikan_tex.inc"
+};
+#endif
+/* EPLUS_RUNTIME_ARRAY_END */
+
+/* EPLUS_RUNTIME_ARRAY_BEGIN */
+#ifdef TARGET_PC
+extern Vtx act_f28_akikan_v[0x60 / sizeof(Vtx)];
+#else
+Vtx act_f28_akikan_v[] ATTRIBUTE_ALIGN(8) = {
+#include "assets/forestd/act_f28_akikan/act_f28_akikan_v.inc"
+};
+#endif
+/* EPLUS_RUNTIME_ARRAY_END */
+
+Gfx act_f28_akikanT_model[] ATTRIBUTE_ALIGN(8) = {
+gsSPTexture(0, 0, 0, G_TX_RENDERTILE, G_ON),
+gsDPSetRenderMode(G_RM_FOG_SHADE_A, G_RM_AA_ZB_TEX_EDGE2),
+gsDPSetCombineLERP(TEXEL0, 0, SHADE, 0, 0, 0, 0, TEXEL0, PRIMITIVE, 0, COMBINED, 0, 0, 0, 0, COMBINED),
+gsDPLoadTLUT_Dolphin(15, 16, 1, act_f28_akikan_pal),
+gsDPSetTextureImage_Dolphin(G_IM_FMT_CI, G_IM_SIZ_4b, 32, 16, act_f28_akikan_tex),
+gsDPSetTile_Dolphin(G_DOLPHIN_TLUT_DEFAULT_MODE, 0, 15, GX_CLAMP, GX_CLAMP, 0, 0),
+gsDPSetPrimColor(0, 128, 255, 255, 255, 255),
+gsSPLoadGeometryMode(G_ZBUFFER | G_SHADE | G_CULL_BACK | G_FOG | G_LIGHTING | G_SHADING_SMOOTH | G_DECAL_LEQUAL),
+gsSPVertex(act_f28_akikan_v, 6, 0),
+gsSPNTrianglesInit_5b(5, 0, 1, 2, 1, 3, 2, 0, 4, 1),
+gsSPNTriangles_5b(4, 5, 1, 5, 3, 1, 0, 0, 0, 0, 0, 0),
+gsSPEndDisplayList(),
+};

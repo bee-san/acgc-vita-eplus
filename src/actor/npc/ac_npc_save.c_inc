@@ -1,0 +1,133 @@
+#ifdef __INTELLISENSE__
+#include "ac_npc.h"
+#include "m_common_data.h"
+#include "m_player_lib.h"
+#include "libultra/libultra.h"
+#include "../src/actor/npc/ac_npc_data.c_inc"
+#endif
+
+#ifndef aNPC_NPC2
+static void aNPC_check_stay_my_house(NPC_ACTOR* nactorx) {
+    if (nactorx->action.idx == aNPC_ACT_INTO_HOUSE) {
+        Animal_c* animal = aNPC_GET_ANM(nactorx);
+        int home_ux = animal->home_info.bx * UT_X_NUM + animal->home_info.ux;
+        int home_uz = animal->home_info.bz * UT_Z_NUM + animal->home_info.uz;
+
+        if (nactorx->condition_info.ut_x == home_ux && nactorx->condition_info.ut_z == home_uz) {
+            aNPC_setup_stay_my_house(nactorx);
+        }
+    }
+}
+#endif
+
+static void aNPC_save_cloth_data(NPC_ACTOR* nactorx) {
+    Animal_c* animal = aNPC_GET_ANM(nactorx);
+
+    aNPC_cancel_cloth_data(nactorx);
+    animal->cloth = nactorx->draw.next_cloth_no;
+    animal->cloth_original_id = nactorx->draw.next_org_idx;
+}
+
+static void aNPC_save_feel_data(NPC_ACTOR* nactorx) {
+    Animal_c* animal = aNPC_GET_ANM(nactorx);
+
+    if (nactorx->condition_info.feel_tim == 0) {
+        animal->mood = mNpc_FEEL_NORMAL;
+        animal->mood_time = 0;
+    } else {
+        int feel_tim;
+
+        switch (animal->mood) {
+#ifndef aNPC_NPC2
+            case mNpc_FEEL_PITFALL:
+                mFI_SetFG_common(EMPTY_NO, nactorx->actor_class.world.position, TRUE);
+#endif
+            // fallthrough 5 -> 4, 7, & 8
+            case mNpc_FEEL_SLEEPY:
+            case mNpc_FEEL_UZAI_0:
+            case mNpc_FEEL_UZAI_1:
+                animal->mood = mNpc_FEEL_NORMAL;
+                feel_tim = 0;
+                break;
+            default:
+                feel_tim = nactorx->condition_info.feel_tim / FRAMES_PER_MINUTE;
+                break;
+        }
+
+        animal->mood_time = feel_tim;
+    }
+}
+
+static void aNPC_actor_save_for_normal(ACTOR* actorx) {
+    NPC_ACTOR* nactorx = (NPC_ACTOR*)actorx;
+    Animal_c* animal = aNPC_GET_ANM(nactorx);
+
+#ifndef aNPC_NPC2
+    aNPC_check_stay_my_house(nactorx);
+#endif
+
+    aNPC_save_cloth_data(nactorx);
+    aNPC_save_feel_data(nactorx);
+
+#ifdef aNPC_NPC2
+    if (nactorx->schedule.type == aNPC_SCHEDULE_TYPE_FIELD && nactorx->think.idx == aNPC_THINK_EXIT_WAIT) {
+        aNPC_set_be_out_home(nactorx);
+    }
+#endif
+}
+
+static void aNPC_actor_save_for_island_1st_day(ACTOR* actorx) { 
+    NPC_ACTOR* nactorx = (NPC_ACTOR*)actorx;
+
+    aNPC_save_cloth_data(nactorx);
+    aNPC_save_feel_data(nactorx);
+}
+
+static void aNPC_actor_save_for_special(ACTOR* actorx) {
+    NPC_ACTOR* nactorx = (NPC_ACTOR*)actorx;
+    mNpc_EventNpc_c* event_npc = nactorx->npc_info.event;
+
+    if (event_npc != NULL) {
+        if (event_npc->cloth_id != EMPTY_NO) {
+            aNPC_cancel_cloth_data(nactorx);
+        }
+    } else {
+        mNpc_MaskNpc_c* mask_npc = nactorx->npc_info.mask;
+
+        if (mask_npc != NULL) {
+            if (mask_npc->cloth_id != EMPTY_NO) {
+                aNPC_cancel_cloth_data(nactorx);
+            }
+        }
+    }
+}
+
+static void aNPC_actor_save(ACTOR* actorx, GAME* game) {
+    NPC_ACTOR* nactorx = (NPC_ACTOR*)actorx;
+
+    if (mEv_IsNotTitleDemo()) {
+#ifdef VITA_MP
+        // a villager another game moves keeps what that game decided for it; its shirt slot is let go
+        if (mp_npc_is_puppet(actorx) && ITEM_NAME_GET_TYPE(actorx->npc_id) == NAME_TYPE_NPC) {
+            aNPC_cancel_cloth_data(nactorx);
+        } else
+#endif
+        if (ITEM_NAME_GET_TYPE(actorx->npc_id) == NAME_TYPE_NPC) {
+            if (actorx->id == mAc_PROFILE_ISLAND_NPC) {
+                aNPC_actor_save_for_island_1st_day(actorx);
+            } else {
+                aNPC_actor_save_for_normal(actorx);
+            }
+        } else {
+            aNPC_actor_save_for_special(actorx);
+        }
+
+#ifndef aNPC_NPC2
+        if (actorx->id != mAc_PROFILE_ISLAND_NPC && nactorx->movement.move_timer >= 18000 && nactorx->npc_info.list != NULL) {
+            xyz_t_move(&actorx->world.position, &nactorx->npc_info.list->position);
+        }
+#endif
+
+        mNpc_RenewalSetNpc(actorx);
+    }
+}

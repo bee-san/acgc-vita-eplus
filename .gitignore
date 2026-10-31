@@ -1,0 +1,53 @@
+# IDE folders
+.idea/
+.vs/
+.vscode/
+
+# Caches
+__pycache__
+.mypy_cache
+.cache/
+
+# Original files
+orig/*/*
+!orig/*/.gitkeep
+*.dol
+*.rel
+*.elf
+*.o
+*.map
+*.MAP
+
+# Build files
+build/
+.ninja_*
+build.ninja
+nonmatchings/
+
+# decompctx output
+ctx.*
+*.ctx
+
+# decomp-permuter (import.py) output
+nonmatchings/
+
+# Generated configs
+objdiff.json
+compile_commands.json
+
+# Miscellaneous
+/*.txt
+*.exe
+
+# decomp-permuter compile scratch (PERMUTER_TEMP_DIR / --temp-dir)
+.perm-compile-tmp/
+
+tools/permuter/*
+
+# Local build/test state, disc-derived extracts and packages (never published)
+.runtime/
+*.vpk
+*.ciso
+*.iso
+*.gcm
+sdk-acgc/

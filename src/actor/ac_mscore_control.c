@@ -1,0 +1,435 @@
+#include "ac_mscore_control.h"
+
+#include "m_player_lib.h"
+#include "m_melody.h"
+#include "m_name_table.h"
+#include "m_common_data.h"
+#include "m_mscore_ovl.h"
+#include "m_msg.h"
+#include "m_malloc.h"
+#include "m_eappli.h"
+#include "GBA2/gba2.h"
+#ifdef VITA_MP
+#include "pc_mp.h"
+#include "pc_mp_text_data.h"
+#endif
+
+enum {
+    aMSC_ACT_MENU_OPEN_WAIT,
+    aMSC_ACT_MENU_CLOSE_WAIT,
+    aMSC_ACT_REQUEST_FORCE_TALK,
+    aMSC_ACT_SELECT_READ_PRG_OR_DATA,
+    aMSC_ACT_CHECK_CONNECT_AGB_START_WAIT,
+    aMSC_ACT_CHECK_CONNECT_AGB_END_WAIT,
+    aMSC_ACT_READ_DATA,
+    aMSC_ACT_CHECK_CONNECT_AGB_START_WAIT2,
+    aMSC_ACT_CHECK_CONNECT_AGB_END_WAIT2,
+    aMSC_ACT_SEND_DATA,
+    aMSC_ACT_SELECT_READ_DATA_OR_NOT,
+    aMSC_ACT_FORCE_MENU_OPEN_WAIT,
+    aMSC_ACT_TALK_END_WAIT,
+#ifdef VITA_MP
+    aMSC_ACT_MP_KEEP_TALK,
+#endif
+
+    aMSC_ACT_NUM
+};
+
+static void aMSC_actor_ct(ACTOR* actorx, GAME* game);
+static void aMSC_actor_move(ACTOR* actorx, GAME* game);
+static void aMSC_actor_draw(ACTOR* actorx, GAME* game);
+
+// clang-format off
+ACTOR_PROFILE Mscore_Control_Profile = {
+    mAc_PROFILE_MSCORE_CONTROL,
+    ACTOR_PART_CONTROL,
+    ACTOR_STATE_NO_MOVE_WHILE_CULLED | ACTOR_STATE_NO_DRAW_WHILE_CULLED,
+    EMPTY_NO,
+    ACTOR_OBJ_BANK_KEEP,
+    sizeof(MSCORE_CONTROL_ACTOR),
+    &aMSC_actor_ct,
+    mActor_NONE_PROC1,
+    &aMSC_actor_move,
+    &aMSC_actor_draw,
+    NULL,
+};
+// clang-format on
+
+static void aMSC_setupAction(MSCORE_CONTROL_ACTOR* mscore_ctrl, int act_idx);
+
+static void aMSC_InitVar(MSCORE_CONTROL_ACTOR* mscore_ctrl, GAME_PLAY* play) {
+    if (mSM_CheckAbleChange_unable_shutter_label(play, (u32)mscore_ctrl)) {
+        mSM_Set_unable_shutter_label(play, (u32)mscore_ctrl);
+    }
+
+    mGcgba_InitVar();
+}
+
+static void aMSC_EndComm(MSCORE_CONTROL_ACTOR* mscore_ctrl, GAME_PLAY* play) {
+    if (mSM_CheckOwner_unable_shutter_label(play, (u32)mscore_ctrl)) {
+        mSM_Set_unable_shutter_label(play, 0);
+    }
+
+    mGcgba_EndComm();
+}
+
+static void aMSC_actor_ct(ACTOR* actorx, GAME* game) {
+    MSCORE_CONTROL_ACTOR* mscore_ctrl = (MSCORE_CONTROL_ACTOR*)actorx;
+
+    aMSC_setupAction(mscore_ctrl, aMSC_ACT_MENU_OPEN_WAIT);
+}
+
+static void aMSC_menu_open_wait(MSCORE_CONTROL_ACTOR* mscore_ctrl, GAME_PLAY* play) {
+    PLAYER_ACTOR* player = GET_PLAYER_ACTOR(play);
+    int angle_y;
+
+    if (player != NULL) {
+        Submenu* submenu = &play->submenu;
+
+        if (player->a_btn_pressed == TRUE && !Common_Get(reset_flag) && !submenu->start_refuse &&
+            submenu->start_refuse_timer == 0 && mPlib_able_submenu_type1((GAME*)play)) {
+            angle_y = DEG2SHORT_ANGLE2(180.0f) + player->actor_class.shape_info.rotation.y;
+
+            if (ABS((s16)angle_y) < DEG2SHORT_ANGLE2(45.0f)) {
+                int item = player->item_in_front;
+
+                if (!(item < (MUSIC_BOARD1 + 1) && item >= MUSIC_BOARD0)) {
+                    return;
+                }
+#ifdef VITA_MP
+                // the host keeps its town tune as it is
+                if (!mp_visitor_may(MP_RULE_TUNE)) {
+                    player->a_btn_pressed = FALSE;
+                    aMSC_setupAction(mscore_ctrl, aMSC_ACT_MP_KEEP_TALK);
+                    return;
+                }
+#endif
+
+                mMld_GetMelody(mscore_ctrl->melody);
+                mSM_open_submenu_new2(submenu, mSM_OVL_MSCORE, 0, 0, mscore_ctrl, (int)mscore_ctrl->melody);
+                player->a_btn_pressed = FALSE;
+                player->a_btn_triggers_submenu = TRUE;
+                aMSC_setupAction(mscore_ctrl, aMSC_ACT_MENU_CLOSE_WAIT);
+            }
+        }
+    }
+}
+
+static void aMSC_menu_close_wait(MSCORE_CONTROL_ACTOR* mscore_ctrl, GAME_PLAY* play) {
+    Submenu* submenu = &play->submenu;
+
+    if (!submenu->open_flag) {
+        int next_action = aMSC_ACT_MENU_OPEN_WAIT;
+
+        if (submenu->after_mode == aHOI_REQUEST_NUM) {
+            submenu->after_mode = aHOI_REQUEST_NO_REQUEST;
+            next_action = aMSC_ACT_REQUEST_FORCE_TALK;
+        }
+
+        aMSC_setupAction(mscore_ctrl, next_action);
+    }
+}
+
+static void aMSC_set_force_talk_info_talk_request(ACTOR* actorx) {
+    mDemo_Set_msg_num(MSG_15834);
+    mDemo_Set_talk_turn(FALSE);
+    mDemo_Set_camera(CAMERA2_PROCESS_NORMAL);
+    mDemo_Set_talk_display_name(FALSE);
+}
+
+static void aMSC_request_force_talk(MSCORE_CONTROL_ACTOR* mscore_ctrl, GAME_PLAY* play) {
+    if (mDemo_Check(mDemo_TYPE_SPEAK, (ACTOR*)mscore_ctrl) == TRUE && !mDemo_Check_ListenAble()) {
+        mDemo_Set_ListenAble();
+        aMSC_setupAction(mscore_ctrl, aMSC_ACT_SELECT_READ_PRG_OR_DATA);
+    } else {
+        mDemo_Request(mDemo_TYPE_SPEAK, (ACTOR*)mscore_ctrl, &aMSC_set_force_talk_info_talk_request);
+    }
+}
+
+static void aMSC_select_read_prg_or_data(MSCORE_CONTROL_ACTOR* mscore_ctrl, GAME_PLAY* play) {
+    mMsg_Window_c* msg_p = mMsg_Get_base_window_p();
+    int order = mDemo_Get_OrderValue(mDemo_ORDER_NPC0, 9);
+    int next_act_idx;
+
+    if (order != 0 && mMsg_Check_MainNormalContinue(msg_p)) {
+        switch (mChoice_GET_CHOSENUM()) {
+            case mChoice_CHOICE0:
+                next_act_idx = aMSC_ACT_CHECK_CONNECT_AGB_START_WAIT;
+                break;
+            case mChoice_CHOICE1:
+                next_act_idx = aMSC_ACT_CHECK_CONNECT_AGB_START_WAIT2;
+                break;
+            default:
+                mMsg_Set_CancelNormalContinue(msg_p);
+                mMsg_Unset_LockContinue(msg_p);
+                next_act_idx = aMSC_ACT_TALK_END_WAIT;
+                break;
+        }
+
+        if (next_act_idx != -1) {
+            mDemo_Set_OrderValue(mDemo_ORDER_NPC0, 9, 0);
+            aMSC_setupAction(mscore_ctrl, next_act_idx);
+        }
+    }
+}
+
+static void aMSC_check_connect_agb_d_start_wait(MSCORE_CONTROL_ACTOR* mscore_ctrl, GAME_PLAY* play) {
+    mMsg_Window_c* msg_p = mMsg_Get_base_window_p();
+    int order = mDemo_Get_OrderValue(mDemo_ORDER_NPC0, 9);
+
+    if (order != 0 && mMsg_Check_MainNormalContinue(msg_p)) {
+        aMSC_EndComm(mscore_ctrl, play);
+        aMSC_InitVar(mscore_ctrl, play);
+        mscore_ctrl->counter = 0;
+        mDemo_Set_OrderValue(mDemo_ORDER_NPC0, 9, 0);
+        mMsg_Set_LockContinue(msg_p);
+        aMSC_setupAction(mscore_ctrl, mscore_ctrl->action + 1);
+    }
+}
+
+static void aMSC_check_connect_agb_p_start_wait(MSCORE_CONTROL_ACTOR* mscore_ctrl, GAME_PLAY* play) {
+    mMsg_Window_c* msg_p = mMsg_Get_base_window_p();
+    int order = mDemo_Get_OrderValue(mDemo_ORDER_NPC0, 9);
+
+    if (order != 0 && mMsg_Check_MainNormalContinue(msg_p)) {
+        aMSC_EndComm(mscore_ctrl, play);
+        aMSC_InitVar(mscore_ctrl, play);
+        mscore_ctrl->counter = 0;
+        mDemo_Set_OrderValue(mDemo_ORDER_NPC0, 9, 0);
+        mMsg_Set_LockContinue(msg_p);
+        aMSC_setupAction(mscore_ctrl, mscore_ctrl->action + 1);
+    }
+}
+
+static void aMSC_check_connect_agb_d_end_wait(MSCORE_CONTROL_ACTOR* mscore_ctrl, GAME_PLAY* play) {
+    int next_act_idx = -1;
+    int gba_state = mGcgba_ConnectEnabled();
+
+    switch (gba_state) {
+        case GBA2_GBA_STATE_TRANSMITTING:
+            break;
+        case GBA2_GBA_STATE_SUCCESS:
+            next_act_idx = mscore_ctrl->action + 1;
+            break;
+    }
+
+    mscore_ctrl->counter++;
+    if (next_act_idx != -1) {
+        aMSC_InitVar(mscore_ctrl, play);
+        sAdo_SysLevStart(NA_SE_47);
+        aMSC_setupAction(mscore_ctrl, next_act_idx);
+    } else if (gba_state != GBA2_GBA_STATE_SUCCESS && gba_state != GBA2_GBA_STATE_TRANSMITTING) {
+        mMsg_Window_c* msg_p = mMsg_Get_base_window_p();
+
+        mMsg_Set_continue_msg_num(msg_p, 0x3DDF);
+        mMsg_Unset_LockContinue(msg_p);
+        aMSC_EndComm(mscore_ctrl, play);
+        aMSC_setupAction(mscore_ctrl, aMSC_ACT_TALK_END_WAIT);
+        mMsg_Set_ForceNext(msg_p);
+    }
+}
+
+static void aMSC_check_connect_agb_p_end_wait(MSCORE_CONTROL_ACTOR* mscore_ctrl, GAME_PLAY* play) {
+    int next_act_idx = -1;
+    int gba_state = mGcgba_ConnectEnabled();
+
+    switch (gba_state) {
+        case GBA2_GBA_STATE_TRANSMITTING:
+            break;
+        case GBA2_GBA_STATE_SUCCESS:
+            next_act_idx = mscore_ctrl->action + 1;
+            break;
+    }
+
+    mscore_ctrl->counter++;
+    if (next_act_idx != -1) {
+        aMSC_InitVar(mscore_ctrl, play);
+        sAdo_SysLevStart(NA_SE_47);
+        aMSC_setupAction(mscore_ctrl, next_act_idx);
+    } else if (mscore_ctrl->counter > 60) {
+        mMsg_Window_c* msg_p = mMsg_Get_base_window_p();
+
+        mMsg_Set_continue_msg_num(msg_p, 0x3DDF);
+        mMsg_Unset_LockContinue(msg_p);
+        aMSC_EndComm(mscore_ctrl, play);
+        aMSC_setupAction(mscore_ctrl, aMSC_ACT_TALK_END_WAIT);
+        mMsg_Set_ForceNext(msg_p);
+    }
+}
+
+static void aMSC_read_data(MSCORE_CONTROL_ACTOR* mscore_ctrl, GAME_PLAY* play) {
+    mMsg_Window_c* msg_p = mMsg_Get_base_window_p();
+
+    switch (mGcgba_Read(mscore_ctrl->read_buf, sizeof(mscore_ctrl->read_buf), GBA2_EAPPLI_TYPE_MUSICSCORE)) {
+        case GBA2_GBA_STATE_TRANSMITTING:
+            break;
+        case GBA2_GBA_STATE_SUCCESS:
+            mMld_SetSaveMelody(mscore_ctrl->read_buf);
+            aMSC_EndComm(mscore_ctrl, play);
+            sAdo_SysLevStop(NA_SE_47);
+            mMsg_Set_CancelNormalContinue(msg_p);
+            mMsg_Unset_LockContinue(msg_p);
+            mMsg_Set_ForceNext(msg_p);
+            mDemo_Set_talk_return_demo_wait(TRUE);
+            aMSC_setupAction(mscore_ctrl, aMSC_ACT_FORCE_MENU_OPEN_WAIT);
+
+            if (mscore_ctrl->read_buf[16] != 0xFF) {
+                int idx = (mscore_ctrl->read_buf[16] - 1) & 0xF;
+                int i;
+
+                Save_Get(song_cards_scanned) |= (u16)(1 << (idx & 0xF));
+                for (i = 0; i < PLAYER_NUM; i++) {
+                    if (mPr_NullCheckPersonalID(&Save_Get(private_data[i]).player_ID) == FALSE) {
+                        Save_Get(private_data[i & 3]).new_music_card_scanned |= (u16)(1 << (idx & 0xF));
+                    }
+                }
+            }
+            break;
+        default:
+            aMSC_EndComm(mscore_ctrl, play);
+            sAdo_SysLevStop(NA_SE_47);
+            mMsg_Set_continue_msg_num(msg_p, 0x3DDC);
+            mMsg_Unset_LockContinue(msg_p);
+            mMsg_Set_ForceNext(msg_p);
+            aMSC_setupAction(mscore_ctrl, aMSC_ACT_TALK_END_WAIT);
+            break;
+    }
+}
+
+static void aMSC_send_prg(MSCORE_CONTROL_ACTOR* mscore_ctrl, GAME_PLAY* play) {
+    static int next_act_idx[] = { aMSC_ACT_SELECT_READ_DATA_OR_NOT, aMSC_ACT_TALK_END_WAIT };
+    static int next_msg_num[] = { 0x3DE0, 0x3DDD };
+
+    mMsg_Window_c* msg_p = mMsg_Get_base_window_p();
+    int idx = -1;
+
+    switch (mGcgba_send_eAppri(mEA_dl_carde_program_p(), mEA_dl_carde_program_size())) {
+        case GBA2_EAPPLI_SUCCESS:
+            idx = 0;
+            break;
+        case GBA2_EAPPLI_FAILURE_XFER_ERROR:
+        case GBA2_EAPPLI_FAILURE_NO_GBA:
+            idx = 1;
+            break;
+    }
+
+    if (idx != -1) {
+        aMSC_EndComm(mscore_ctrl, play);
+        sAdo_SysLevStop(NA_SE_47);
+        mMsg_Set_continue_msg_num(msg_p, next_msg_num[idx]);
+        mMsg_Unset_LockContinue(msg_p);
+        mMsg_Set_ForceNext(msg_p);
+        aMSC_setupAction(mscore_ctrl, next_act_idx[idx]);
+    }
+}
+
+static void aMSC_select_read_data_or_not(MSCORE_CONTROL_ACTOR* mscore_ctrl, GAME_PLAY* play) {
+    mMsg_Window_c* msg_p = mMsg_Get_base_window_p();
+    int order = mDemo_Get_OrderValue(mDemo_ORDER_NPC0, 9);
+
+    if (order != 0 && mMsg_Check_MainNormalContinue(msg_p)) {
+        int next_act_idx = -1;
+
+        switch (mChoice_GET_CHOSENUM()) {
+            case mChoice_CHOICE0:
+                next_act_idx = aMSC_ACT_CHECK_CONNECT_AGB_START_WAIT;
+                break;
+            case mChoice_CHOICE1:
+                next_act_idx = aMSC_ACT_TALK_END_WAIT;
+                mMsg_Set_CancelNormalContinue(msg_p);
+                break;
+        }
+
+        if (next_act_idx != -1) {
+            mDemo_Set_OrderValue(mDemo_ORDER_NPC0, 9, 0);
+            aMSC_setupAction(mscore_ctrl, next_act_idx);
+        }
+    }
+}
+
+static void aMSC_force_menu_open_wait(MSCORE_CONTROL_ACTOR* mscore_ctrl, GAME_PLAY* play) {
+    if (!mDemo_Check(mDemo_TYPE_SPEAK, (ACTOR*)mscore_ctrl)) {
+        PLAYER_ACTOR* player = GET_PLAYER_ACTOR(play);
+
+        if (player != NULL) {
+            Submenu* submenu = &play->submenu;
+
+            mSM_open_submenu_new2(submenu, mSM_OVL_MSCORE, 0, 0, mscore_ctrl, (int)mscore_ctrl->melody);
+            player->a_btn_pressed = FALSE;
+            player->a_btn_triggers_submenu = TRUE;
+            aMSC_setupAction(mscore_ctrl, aMSC_ACT_MENU_CLOSE_WAIT);
+            mPlib_request_main_wait_type3((GAME*)play);
+        }
+    }
+}
+
+static void aMSC_talk_end_wait(MSCORE_CONTROL_ACTOR* mscore_ctrl, GAME_PLAY* play) {
+    if (!mDemo_Check(mDemo_TYPE_SPEAK, (ACTOR*)mscore_ctrl)) {
+        aMSC_setupAction(mscore_ctrl, aMSC_ACT_MENU_OPEN_WAIT);
+    }
+}
+
+#ifdef VITA_MP
+static void aMSC_set_mp_keep_talk_info(ACTOR* actorx) {
+    rgba_t color;
+
+    mDemo_Set_msg_num(MP_MSG_V_TUNE_KEEP);
+    mDemo_Set_talk_turn(FALSE);
+    mDemo_Set_camera(CAMERA2_PROCESS_STOP);
+    mDemo_Set_talk_display_name(FALSE);
+    color.r = 255;
+    color.g = 255;
+    color.b = 20;
+    color.a = 255;
+    mDemo_Set_talk_window_color(&color);
+}
+
+// the player's own thought in place of the score
+static void aMSC_mp_keep_talk(MSCORE_CONTROL_ACTOR* mscore_ctrl, GAME_PLAY* play) {
+    if (mDemo_Check(mDemo_TYPE_SPEAK, (ACTOR*)mscore_ctrl) == TRUE) {
+        if (!mDemo_Check_ListenAble()) {
+            mDemo_Set_ListenAble();
+        }
+        aMSC_setupAction(mscore_ctrl, aMSC_ACT_TALK_END_WAIT);
+    } else {
+        mDemo_Request(mDemo_TYPE_SPEAK, (ACTOR*)mscore_ctrl, &aMSC_set_mp_keep_talk_info);
+    }
+}
+#endif
+
+static void aMSC_setupAction(MSCORE_CONTROL_ACTOR* mscore_ctrl, int act_idx) {
+    // clang-format off
+    static aMSC_ACTION_PROC process[] = {
+        &aMSC_menu_open_wait,
+        &aMSC_menu_close_wait,
+        &aMSC_request_force_talk,
+        &aMSC_select_read_prg_or_data,
+        &aMSC_check_connect_agb_d_start_wait,
+        &aMSC_check_connect_agb_d_end_wait,
+        &aMSC_read_data,
+        &aMSC_check_connect_agb_p_start_wait,
+        &aMSC_check_connect_agb_p_end_wait,
+        &aMSC_send_prg,
+        &aMSC_select_read_data_or_not,
+        &aMSC_force_menu_open_wait,
+        &aMSC_talk_end_wait,
+#ifdef VITA_MP
+        &aMSC_mp_keep_talk,
+#endif
+    };
+    // clang-format on
+
+    mscore_ctrl->action_proc = process[act_idx];
+    mscore_ctrl->action = act_idx;
+}
+
+static void aMSC_actor_move(ACTOR* actorx, GAME* game) {
+    MSCORE_CONTROL_ACTOR* mscore_ctrl = (MSCORE_CONTROL_ACTOR*)actorx;
+    GAME_PLAY* play = (GAME_PLAY*)game;
+
+    (*mscore_ctrl->action_proc)(mscore_ctrl, play);
+}
+
+static void aMSC_actor_draw(ACTOR* actorx, GAME* game) {
+    // nothing
+}

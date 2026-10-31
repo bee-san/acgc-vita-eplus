@@ -1,0 +1,74 @@
+static u32 read_be32_test(const u8* data) {
+    return ((u32)data[0] << 24) | ((u32)data[1] << 16) | ((u32)data[2] << 8) | data[3];
+}
+
+int main(void) {
+    u8* buffers[] = { pc_scene_foresti, pc_scene_foresto, pc_scene_forestd };
+    const unsigned int sources[] = { SRC_FORESTI, SRC_FORESTO, SRC_FORESTD };
+    const char* names[] = { "foresti.rel.szs", "foresto.rel.szs", "forestd.rel.szs" };
+    u8* pointer_words[3];
+    unsigned int data_offsets[3], sizes[3];
+    unsigned int i, scalars = 0;
+    assert(pc_disc_init());
+    for (i = 0; i < 3; i++) {
+        AssetImage* image = &images[sources[i]];
+        image->data = pc_disc_extract_named(names[i], &image->size);
+        assert(image->data);
+        u32 sections = read_be32_test(image->data + 16);
+        data_offsets[i] = read_be32_test(image->data + sections + 4 * 8) & ~1u;
+        sizes[i] = read_be32_test(image->data + sections + 4 * 8 + 4);
+        pointer_words[i] = calloc((sizes[i] + 3) / 4, 1);
+        assert(pointer_words[i]);
+    }
+    for (i = 0; i < sizeof(native_canaries) / sizeof(native_canaries[0]); i++)
+        memset(native_canaries[i].data, 0xA5, native_canaries[i].size);
+    pc_scene_data_load();
+    assert(load_errors == 0);
+    for (i = 0; i < sizeof(test_aliases) / sizeof(test_aliases[0]); i++) {
+        assert(test_aliases[i].module < 3);
+        assert(test_aliases[i].offset + test_aliases[i].size <= sizes[test_aliases[i].module]);
+        assert(test_aliases[i].address == buffers[test_aliases[i].module] + test_aliases[i].offset);
+    }
+    for (i = 0; i < sizeof(scene_pointers) / sizeof(scene_pointers[0]); i++) {
+        const ScenePointer* pointer = &scene_pointers[i];
+        u8* actual;
+        u8* expected = pointer->target_module < 3
+            ? buffers[pointer->target_module] + pointer->target_offset : pointer->native + pointer->target_offset;
+        memcpy(&actual, buffers[pointer->module] + pointer->offset, 4);
+        assert(actual == expected);
+        pointer_words[pointer->module][pointer->offset / 4] = 1;
+    }
+    for (i = 0; i < sizeof(scene_scalars) / sizeof(scene_scalars[0]); i++) {
+        const SceneScalar* scalar = &scene_scalars[i];
+        const u8* original = images[sources[scalar->module]].data + data_offsets[scalar->module] + scalar->offset;
+        for (u32 offset = 0; offset < scalar->size; offset += scalar->unit) {
+            if (scalar->unit == 4 && pointer_words[scalar->module][(scalar->offset + offset) / 4]) continue;
+            const u8* native = buffers[scalar->module] + scalar->offset + offset;
+            if (scalar->unit == 4) {
+                u32 value; memcpy(&value, native, 4);
+                assert(value == read_be32_test(original + offset));
+            } else {
+                u16 value; memcpy(&value, native, 2);
+                assert(value == ((u16)original[offset] << 8 | original[offset + 1]));
+            }
+            scalars++;
+        }
+    }
+    /* Typed Vtx colors and texture bytes must remain byte-exact. This is the
+     * independently verified oversized chest TLUT's adjacent CI4 image. */
+    assert(memcmp(pc_scene_foresti + 0x1D99C0, images[SRC_FORESTI].data + data_offsets[0] + 0x1D99C0, 0x300) == 0);
+    assert(memcmp(pc_scene_foresti + 0x2CE7E0, images[SRC_FORESTI].data + data_offsets[0] + 0x2CE7E0, 512) == 0);
+    const u8* palette = images[SRC_FORESTI].data + data_offsets[0] + 0x1D99A0;
+    for (i = 0; i < 16; i++) {
+        u16 value; memcpy(&value, pc_scene_foresti + 0x1D99A0 + i * 2, 2);
+        assert(value == ((u16)palette[i * 2] << 8 | palette[i * 2 + 1]));
+    }
+    for (i = 0; i < sizeof(native_canaries) / sizeof(native_canaries[0]); i++)
+        for (u32 offset = 0; offset < native_canaries[i].size; offset++) assert(native_canaries[i].data[offset] == 0xA5);
+    printf("Native scene loader: %u aliases, %u exact pointers, %u endian fields; mutable native buffers untouched.\n",
+           (unsigned)(sizeof(test_aliases) / sizeof(test_aliases[0])),
+           (unsigned)(sizeof(scene_pointers) / sizeof(scene_pointers[0])), scalars);
+    for (i = 0; i < 3; i++) { free(pointer_words[i]); free(images[sources[i]].data); }
+    pc_disc_shutdown();
+    return 0;
+}
