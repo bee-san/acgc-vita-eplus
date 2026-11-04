@@ -1,5 +1,7 @@
 # Doubutsu no Mori e+ — native PS Vita port
 
+[![Discord](https://img.shields.io/discord/754001738184392704?logo=discord&label=Discord)](https://discord.skerritt.blog)
+
 A native PS Vita port of **どうぶつの森e＋ (Doubutsu no Mori e+, GameCube, Japan)**. It is built on the Japanese e+
 decompilation and the Vita platform layer of the Animal Crossing Vita port ([ACGC-Vita-Port](https://github.com/Brendonm17/ACGC-Vita-Port),
 itself a port of [ACGC-PC-Port](https://github.com/flyngmt/ACGC-PC-Port) on [ac-decomp](https://github.com/ACreTeam/ac-decomp)).
